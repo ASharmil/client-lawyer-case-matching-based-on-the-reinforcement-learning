@@ -1,0 +1,15 @@
+# AI-Driven Case Matching Using Reinforcement Learning
+
+This project implements an RL-based matching engine that pairs victims with advocates based on case complexity, advocate expertise, and historical outcomes.
+
+## Features
+- Custom Gym environment
+- PPO reinforcement learning algorithm
+- Dynamic reward feedback from case outcome history
+
+## Usage
+```bash
+pip install -r requirements.txt
+python rl/train_rl_agent.py
+python match_engine.py
+```

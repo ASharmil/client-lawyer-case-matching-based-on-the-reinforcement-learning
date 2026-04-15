@@ -1,0 +1,72 @@
+import pandas as pd
+from stable_baselines3 import PPO
+from env.matching_env import CaseMatchingEnv
+
+def get_top_lawyers(domain=None, min_budget=None, max_budget=500, sort_order='asc'):
+    # Load the trained PPO model
+    model = PPO.load("case_match_rl_model")
+
+    # Load the unified datasets
+    cases = pd.read_csv("datasets/all_cases.csv")
+    advocates = pd.read_csv("datasets/all_advocates.csv")
+    history = pd.read_csv("datasets/all_history.csv")
+
+    # Standardize column names
+    advocates.columns = advocates.columns.str.strip().str.lower()
+    cases.columns = cases.columns.str.strip().str.lower()
+    history.columns = history.columns.str.strip().str.lower()
+
+    # Filter advocates by domain and budget
+    filtered_advocates = advocates
+    if domain:
+        filtered_advocates = filtered_advocates[filtered_advocates['domain'].str.lower() == domain.lower()]
+    if min_budget is not None:
+        filtered_advocates = filtered_advocates[filtered_advocates['charge_per_hour'] >= min_budget]
+    if max_budget is not None:
+        filtered_advocates = filtered_advocates[filtered_advocates['charge_per_hour'] <= max_budget]
+    
+    if filtered_advocates.empty:
+        max_charge = advocates['charge_per_hour'].max()
+        return [], f"No advocates found matching the criteria. Maximum charge_per_hour is {max_charge}."
+
+    # Use the most recent case for testing
+    current_case = cases.iloc[[-1]]  # Last case as a DataFrame
+    env = CaseMatchingEnv(current_case, filtered_advocates, history, max_budget=max_budget)
+
+    obs, _ = env.reset()
+    results = []
+
+    # Score each lawyer manually
+    for i in range(len(filtered_advocates)):
+        env_copy = CaseMatchingEnv(current_case, filtered_advocates, history, max_budget=max_budget)
+        obs_copy, _ = env_copy.reset()
+        _, reward, _, _, _ = env_copy.step(i)
+
+        matched_adv = filtered_advocates.iloc[i]
+        results.append({
+            'case_id': current_case.iloc[0]['id'],
+            'advocate_id': matched_adv['id'],
+            'name': matched_adv['name'],
+            'domain': matched_adv['domain'],
+            'expertise': matched_adv['expertise_level'],
+            'charge': matched_adv['charge_per_hour'],
+            'match_score': round(reward, 4)
+        })
+
+    # Sort results by Charge per Hour (asc or desc) and then Match Score (descending)
+    top5 = sorted(
+        results,
+        key=lambda x: (x['charge'] if sort_order == 'asc' else -x['charge'], -x['match_score'])
+    )[:5]
+    
+    return top5, None
+
+# For testing
+if __name__ == "__main__":
+    top_lawyers, error = get_top_lawyers(domain="Family", min_budget=100, max_budget=500, sort_order="asc")
+    if error:
+        print(error)
+    else:
+        df_top5 = pd.DataFrame(top_lawyers)
+        df_top5.to_csv("datasets/top5_lawyer_matches.csv", index=False)
+        print("✅ Top 5 lawyer matches saved to datasets/top5_lawyer_matches.csv")

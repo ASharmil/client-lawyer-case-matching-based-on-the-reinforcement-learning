@@ -1,0 +1,70 @@
+from flask import Flask, render_template, request
+import pandas as pd
+from match_engine import get_top_lawyers
+
+app = Flask(__name__)
+
+@app.route('/', methods=['GET', 'POST'])
+def index():
+    # Load advocates to get unique domains
+    advocates = pd.read_csv("datasets/all_advocates.csv")
+    advocates.columns = advocates.columns.str.strip().str.lower()
+    domains = sorted(advocates['domain'].unique())
+    
+    results = []
+    error = None
+    selected_domain = None
+    min_budget = None
+    max_budget = None
+    sort_order = 'asc'  # Default to ascending
+
+    if request.method == 'POST':
+        selected_domain = request.form.get('domain', '').strip()
+        min_budget = request.form.get('min_budget', '')
+        max_budget = request.form.get('max_budget', '')
+        sort_order = request.form.get('sort_order', 'asc')
+
+        # Convert budget inputs to floats (or None if empty)
+        min_budget = float(min_budget) if min_budget else None
+        max_budget = float(max_budget) if max_budget else max(advocates['charge_per_hour'].max(), 500)
+
+        # Validate budgets
+        if min_budget is not None and max_budget is not None and min_budget > max_budget:
+            error = "Minimum budget cannot exceed maximum budget."
+        else:
+            try:
+                # Get top lawyers
+                top_lawyers, error = get_top_lawyers(
+                    domain=selected_domain if selected_domain else None,
+                    min_budget=min_budget,
+                    max_budget=max_budget,
+                    sort_order=sort_order
+                )
+
+                # Map results to template format
+                results = [
+                    {
+                        'name': lawyer['name'],
+                        'domain': lawyer['domain'],
+                        'expertise': int(lawyer['expertise']),  # For star rating
+                        'charge': lawyer['charge'],
+                        'match_score': lawyer['match_score']  # Optional, not displayed
+                    }
+                    for lawyer in top_lawyers
+                ]
+            except ValueError as e:
+                error = str(e)
+
+    return render_template(
+        'results.html',
+        domains=domains,
+        results=results,
+        error=error,
+        selected_domain=selected_domain,
+        min_budget=min_budget,
+        max_budget=max_budget,
+        sort_order=sort_order
+    )
+
+if __name__ == '__main__':
+    app.run(debug=True)

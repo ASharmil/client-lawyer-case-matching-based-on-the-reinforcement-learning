@@ -1,0 +1,46 @@
+from stable_baselines3 import PPO
+from stable_baselines3.common.env_checker import check_env
+import sys
+import os
+import pandas as pd
+
+#  Add root path so Python can import env/
+sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
+from env.matching_env import CaseMatchingEnv
+
+#  Locate dataset folder (always works no matter where you run from)
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DATASET_DIR = os.path.join(BASE_DIR, "datasets")
+
+#  Load datasets
+cases = pd.read_csv(os.path.join(DATASET_DIR, "all_cases.csv"))
+advocates = pd.read_csv(os.path.join(DATASET_DIR, "all_advocates.csv"))
+history = pd.read_csv(os.path.join(DATASET_DIR, "all_history.csv"))
+
+#  Standardize column names to lowercase
+cases.columns = cases.columns.str.strip().str.lower()
+advocates.columns = advocates.columns.str.strip().str.lower()
+history.columns = history.columns.str.strip().str.lower()
+
+#  Print dataset info for safety check
+print("Cases shape:", cases.shape)
+print("Advocates shape:", advocates.shape)
+print("History shape:", history.shape)
+
+if cases.empty or advocates.empty or history.empty:
+    raise ValueError(" One of the datasets is empty. Please regenerate using generate_datasets.py.")
+
+#  Initialize custom environment
+env = CaseMatchingEnv(cases, advocates, history)
+
+#  Check environment validity
+check_env(env, warn=True)
+
+#  Train PPO model
+print(" Training PPO model...")
+model = PPO("MlpPolicy", env, verbose=1)
+model.learn(total_timesteps=10000)
+
+#  Save the trained model
+model.save(os.path.join(BASE_DIR, "case_match_rl_model"))
+print(" Model saved as case_match_rl_model.zip")
